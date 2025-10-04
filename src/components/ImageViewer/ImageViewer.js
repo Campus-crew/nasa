@@ -15,7 +15,7 @@ const ImageViewer = () => {
     height: window.innerHeight
   });
   
-  const [imageData, setImageData] = useState({
+  const [imageData] = useState({
     width: 42208,
     height: 9870,
     originalPath: 'Hubble_M31Mosaic_2025_42208x9870_STScI-01JGY8MZB6RAYKZ1V4CHGN37Q6.jpg'
@@ -23,8 +23,10 @@ const ImageViewer = () => {
   
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [debouncedViewport, setDebouncedViewport] = useState(viewport);
   
   const viewportManager = useRef(new ViewportManager());
+  const debounceTimeoutRef = useRef(null);
 
   useEffect(() => {
     const handleResize = () => {
@@ -38,6 +40,30 @@ const ImageViewer = () => {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Debounce viewport changes to reduce excessive tile recalculations during sliding
+  useEffect(() => {
+    if (debounceTimeoutRef.current) {
+      clearTimeout(debounceTimeoutRef.current);
+    }
+
+    // Immediate update for scale changes (zoom), debounced for position changes (pan)
+    const isScaleChange = Math.abs(viewport.scale - debouncedViewport.scale) > 0.001;
+    
+    if (isScaleChange) {
+      setDebouncedViewport(viewport);
+    } else {
+      debounceTimeoutRef.current = setTimeout(() => {
+        setDebouncedViewport(viewport);
+      }, isDragging ? 100 : 50); // Longer debounce while dragging
+    }
+
+    return () => {
+      if (debounceTimeoutRef.current) {
+        clearTimeout(debounceTimeoutRef.current);
+      }
+    };
+  }, [viewport, isDragging, debouncedViewport.scale]);
 
   const animateZoom = useCallback((targetScale, targetX, targetY) => {
     const startScale = viewport.scale;
@@ -135,36 +161,10 @@ const ImageViewer = () => {
     animateZoom(0.2, 0, 0);
   }, [animateZoom]);
 
-  const zoomIn = useCallback(() => {
-    const newScale = Math.min(3, viewport.scale * 1.5);
-    setViewport({
-      ...viewport,
-      scale: newScale
-    });
-  }, [viewport]);
+  // Removed unused functions - zoomIn, zoomOut, resetView
+  // These are handled by the Controls component
 
-  const zoomOut = useCallback(() => {
-    const newScale = Math.max(0.01, viewport.scale / 1.5);
-    setViewport({
-      ...viewport,
-      scale: newScale
-    });
-  }, [viewport]);
-
-  const resetView = useCallback(() => {
-    const scaleX = viewport.width / imageData.width;
-    const scaleY = viewport.height / imageData.height;
-    const scale = Math.min(scaleX, scaleY);
-    
-    setViewport({
-      ...viewport,
-      scale: scale,
-      x: (viewport.width - imageData.width * scale) / 2,
-      y: (viewport.height - imageData.height * scale) / 2
-    });
-  }, [viewport, imageData]);
-
-  const visibleTiles = viewportManager.current.getVisibleTiles(viewport, imageData);
+  const visibleTiles = viewportManager.current.getVisibleTiles(debouncedViewport, imageData);
 
   return (
     <div className="image-viewer">
@@ -184,7 +184,7 @@ const ImageViewer = () => {
         <Layer>
           <SimpleTileManager
             tiles={visibleTiles}
-            viewport={viewport}
+            viewport={debouncedViewport}
           />
         </Layer>
       </Stage>
